@@ -8,6 +8,7 @@ import {
   resumePendingExecution,
 } from '@/lib/automations/engine'
 import type { AutomationContext } from '@/lib/automations/engine'
+import { sweepIdleAiConversations } from '@/lib/email/summary-dispatcher'
 
 /**
  * Drain due `automation_pending_executions` rows. Meant to be hit
@@ -42,6 +43,12 @@ export async function GET(request: Request) {
   const requeued = await requeueStalledExecutions()
 
   const admin = supabaseAdmin()
+
+  // Sweep idle AI conversations to email conversation summaries to the shop owner
+  const idleSummaries = await sweepIdleAiConversations({ db: admin }).catch((err) => {
+    console.error('[cron] sweepIdleAiConversations failed:', err)
+    return { checked: 0, summarized: 0 }
+  })
   const { data: due, error } = await admin
     .from('automation_pending_executions')
     .select('*')
@@ -75,5 +82,5 @@ export async function GET(request: Request) {
     processed++
   }
 
-  return NextResponse.json({ processed, expired, requeued })
+  return NextResponse.json({ processed, expired, requeued, idleSummaries })
 }

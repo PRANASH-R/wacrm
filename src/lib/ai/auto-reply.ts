@@ -13,6 +13,7 @@ import {
 } from '@/lib/flows/meta-send'
 import { sendTypingIndicator } from '@/lib/whatsapp/meta-api'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
+import { dispatchConversationSummaryIfEligible } from '@/lib/email/summary-dispatcher'
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -181,6 +182,15 @@ export async function dispatchInboundToAiReply(
           .eq('id', conversationId)
           .is('assigned_agent_id', null)
       }
+
+      // Dispatch AI conversation summary to the shop owner via SMTP if enabled (non-blocking).
+      void dispatchConversationSummaryIfEligible({
+        db,
+        accountId,
+        conversationId,
+        trigger: 'handoff',
+      }).catch((err) => console.warn('[ai auto-reply] Summary dispatch error:', err))
+
       return
     }
 

@@ -27,6 +27,8 @@ import {
   RefreshCw,
   PanelRightOpen,
   PanelRightClose,
+  Mail,
+  Loader2,
 } from "lucide-react";
 import { format, isToday, isYesterday, differenceInHours } from "date-fns";
 import { useTranslations } from "next-intl";
@@ -206,6 +208,28 @@ export function MessageThread({
   const [profilesVersion, setProfilesVersion] = useState(0);
   const [reactions, setReactions] = useState<MessageReaction[]>([]);
   const [sentTemplates, setSentTemplates] = useState<MessageTemplate[]>([]);
+  const [sendingSummary, setSendingSummary] = useState(false);
+
+  const handleEmailSummary = async () => {
+    if (!conversation) return;
+    setSendingSummary(true);
+    try {
+      const res = await fetch(`/api/conversations/${conversation.id}/summary`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "Failed to send summary email");
+        return;
+      }
+      toast.success("AI Conversation Summary emailed to shop owner");
+    } catch {
+      toast.error("Failed to trigger summary email");
+    } finally {
+      setSendingSummary(false);
+    }
+  };
+
   const sentTemplateNames = useMemo(
     () => templateNamesInMessages(messages).join("\n"),
     [messages],
@@ -1188,6 +1212,22 @@ export function MessageThread({
               )}
             </DropdownMenuContent>
           </DropdownMenu>
+
+          {/* Email AI summary to owner */}
+          <button
+            type="button"
+            onClick={handleEmailSummary}
+            disabled={sendingSummary}
+            title="Email AI Summary to Shop Owner"
+            className="inline-flex items-center justify-center h-7 gap-1 px-2 text-xs rounded-md border border-border/70 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+          >
+            {sendingSummary ? (
+              <Loader2 className="h-3 w-3 animate-spin text-primary" />
+            ) : (
+              <Mail className="h-3 w-3" />
+            )}
+            <span className="hidden sm:inline">AI Summary</span>
+          </button>
         </div>
       </div>
 

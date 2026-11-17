@@ -219,6 +219,11 @@ export function SettingsOverview({
       loading: false,
       subtitle: t('appearance', { mode: cap(mode), theme: themeName }),
     },
+    {
+      section: 'email',
+      loading: false,
+      subtitle: 'AI conversation email summaries',
+    },
   ];
 
   return (
