@@ -63,8 +63,10 @@ export async function middleware(request: NextRequest) {
       url.pathname = `/join/${encodeURIComponent(inviteToken)}`
       url.search = ''
     } else {
-      url.pathname = '/dashboard'
+      const conversation = request.nextUrl.pathname === '/login' ? url.searchParams.get('c') : null
+      url.pathname = conversation ? '/inbox' : '/dashboard'
       url.search = ''
+      if (conversation) url.searchParams.set('c', conversation)
     }
     return withRefreshedCookies(NextResponse.redirect(url))
   }
@@ -75,7 +77,12 @@ export async function middleware(request: NextRequest) {
   const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/pipelines', '/broadcasts', '/automations', '/flows', '/agents', '/notifications', '/settings']
   if (!user && protectedPaths.some(path => request.nextUrl.pathname.startsWith(path))) {
     const url = request.nextUrl.clone()
+    const conversation = url.pathname === '/inbox' ? url.searchParams.get('c') : null
     url.pathname = '/login'
+    if (conversation) {
+      url.search = ''
+      url.searchParams.set('c', conversation)
+    }
     return withRefreshedCookies(NextResponse.redirect(url))
   }
 

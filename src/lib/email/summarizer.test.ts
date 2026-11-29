@@ -70,6 +70,6 @@ Awaiting vector logo file to generate digital proof.
 
     expect(parsed.requirements).toBe(raw)
     expect(parsed.questions).toHaveLength(0)
-    expect(parsed.outcome).toBe('Conversation completed.')
+    expect(parsed.outcome).toBe('No outcome was identified.')
   })
 })

@@ -38,7 +38,7 @@ describe('Conversation Summary Templates', () => {
     expect(html).toContain('Awaiting payment link')
 
     // Contains direct inbox CTA link
-    expect(html).toContain('https://crm.myshop.com/inbox?conversationId=conv-123')
+    expect(html).toContain('https://crm.myshop.com/inbox?c=conv-123')
   })
 
   it('renders clean plain text alternative', () => {
@@ -47,6 +47,6 @@ describe('Conversation Summary Templates', () => {
     expect(text).toContain('Alice <Script> Walker (+14155550199)')
     expect(text).toContain('1. CUSTOMER REQUIREMENTS:')
     expect(text).toContain('• Do you offer bulk pricing?')
-    expect(text).toContain('https://crm.myshop.com/inbox?conversationId=conv-123')
+    expect(text).toContain('https://crm.myshop.com/inbox?c=conv-123')
   })
 })

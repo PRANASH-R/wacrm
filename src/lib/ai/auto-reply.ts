@@ -13,7 +13,8 @@ import {
 } from '@/lib/flows/meta-send'
 import { sendTypingIndicator } from '@/lib/whatsapp/meta-api'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
-import { dispatchConversationSummaryIfEligible } from '@/lib/email/summary-dispatcher'
+import { enqueueSummary } from '@/lib/email/summary-jobs'
+import { loadSmtpConfig } from '@/lib/email/smtp-config'
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -183,13 +184,13 @@ export async function dispatchInboundToAiReply(
           .is('assigned_agent_id', null)
       }
 
-      // Dispatch AI conversation summary to the shop owner via SMTP if enabled (non-blocking).
-      void dispatchConversationSummaryIfEligible({
-        db,
-        accountId,
-        conversationId,
-        trigger: 'handoff',
-      }).catch((err) => console.warn('[ai auto-reply] Summary dispatch error:', err))
+      try {
+        if ((await loadSmtpConfig(db, accountId))?.isEnabled) {
+          await enqueueSummary(db, accountId, conversationId, 'handoff')
+        }
+      } catch {
+        console.warn('[ai auto-reply] Could not queue summary')
+      }
 
       return
     }

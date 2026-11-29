@@ -98,10 +98,9 @@ BEGIN
       AND roles = ARRAY['authenticated']::name[]
       AND policyname IN (
         'Users can read their own avatar',
-        'Members can read flow media',
-        'Members can read chat media'
+        'Members can read flow media'
       )
-  ) <> 3 THEN
+  ) <> 2 THEN
     RAISE EXCEPTION
       'the scoped storage SELECT policies are missing — migration 043 did not apply';
   END IF;
@@ -161,6 +160,45 @@ BEGIN
   END IF;
   IF has_function_privilege('anon', 'public.dashboard_overview(integer,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'anon can execute dashboard_overview — migration 059 grants are wrong';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'chat-media' AND NOT public)
+     OR EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'
+       AND cmd IN ('ALL', 'SELECT') AND qual LIKE '%chat-media%') THEN
+    RAISE EXCEPTION 'chat attachments must be private and readable only through the server';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM unnest(ARRAY['smtp_configs', 'conversation_summary_jobs', 'conversation_summary_attempts']) AS t(name)
+    WHERE has_table_privilege('authenticated', 'public.' || name, 'SELECT,INSERT,UPDATE,DELETE')
+       OR has_table_privilege('anon', 'public.' || name, 'SELECT,INSERT,UPDATE,DELETE')
+  ) OR has_column_privilege('authenticated', 'public.smtp_configs', 'password', 'SELECT') THEN
+    RAISE EXCEPTION 'SMTP and summary job data must be server-only';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid = 'public.conversation_summary_jobs'::regclass AND relrowsecurity)
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'summary_job_tenant_fk')
+     OR to_regclass('public.summary_jobs_ready') IS NULL
+     OR to_regclass('public.summary_jobs_active_leases') IS NULL THEN
+    RAISE EXCEPTION 'summary queue constraints, RLS or indexes missing';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM unnest(ARRAY[
+      'public.enqueue_conversation_summary(uuid,uuid,text)',
+      'public.enqueue_idle_conversation_summaries(integer)',
+      'public.claim_conversation_summary_job()',
+      'public.accept_conversation_summary_job(uuid,uuid,text)'
+    ]::regprocedure[]) AS f(fn)
+    WHERE has_function_privilege('authenticated', f.fn, 'EXECUTE')
+       OR has_function_privilege('anon', f.fn, 'EXECUTE')
+       OR NOT has_function_privilege('service_role', f.fn, 'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'summary worker privileges are incorrect';
+  END IF;
+
+  IF pg_get_functiondef('public.redeem_invitation(text)'::regprocedure) NOT LIKE '%FROM smtp_configs%' THEN
+    RAISE EXCEPTION 'invitation redemption must protect accounts that contain SMTP settings';
   END IF;
 
   RAISE NOTICE 'schema verification passed';

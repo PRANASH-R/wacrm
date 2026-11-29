@@ -50,6 +50,7 @@ is included.
 docker build \
   --build-arg NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co \
   --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key \
+  --build-arg NEXT_PUBLIC_SITE_URL=https://crm.example.com \
   -t Seivio .
 
 docker run -d --env-file .env.local -e PORT=3000 -p 3000:3000 Seivio
@@ -59,8 +60,10 @@ docker run -d --env-file .env.local -e PORT=3000 -p 3000:3000 Seivio
 
 - Database migrations under `supabase/` are **not** run by the
   container — apply them with the Supabase CLI as described in the
-  README.
-- Received attachments are copied into the `chat-media` Supabase
+  README. Coordinate the `061` private-media cutover with the matching
+  image, and verify `062` before scheduling the summary worker. See the
+  [Foundation staging checklist](./foundation-staging.md).
+- Received attachments are copied into the private `chat-media` Supabase
   Storage bucket, because Meta deletes media roughly 30 days after it
   arrives and the copy is the only thing that outlives that. It grows
   with inbound volume, so it's worth watching your project's storage
@@ -68,9 +71,17 @@ docker run -d --env-file .env.local -e PORT=3000 -p 3000:3000 Seivio
   Attachment Storage; attachments received while it's off become
   unviewable once Meta drops them. Files over 16 MB (the bucket's
   limit) are never copied.
-- Nothing inside the container is scheduled. If you use automation
-  Wait steps or flows, point an external scheduler at
-  `GET /api/automations/cron` and `GET /api/flows/cron` on this
-  deployment, sending the shared secret in the `x-cron-secret` header
-  (`AUTOMATION_CRON_SECRET`, see `.env.local.example`). Both return
-  503 until that variable is set.
+
+## Scheduled jobs
+
+Run an external scheduler that makes these separate requests every minute to the running app. Send `AUTOMATION_CRON_SECRET` as the `x-cron-secret` header with each request.
+
+| Endpoint | Work |
+| --- | --- |
+| `GET /api/automations/cron` | Resume automation Wait steps |
+| `GET /api/flows/cron` | Handle flow timeouts |
+| `GET /api/summaries/cron` | Queue eligible idle summaries and process pending summary jobs |
+
+Keep the scheduler secret in its environment or secret store. Allow up to 90 seconds for a summary request. Verify the summary endpoint returns HTTP 401 with an invalid secret and HTTP 200 with `queued` and `outcomes` with the correct secret. The endpoint returns HTTP 503 when the server secret is unset.
+
+Enable the account's SMTP settings for idle delivery. Set `NEXT_PUBLIC_SITE_URL` to the deployment URL at build time so summary emails point to the correct Inbox. Restrict the container's outbound SMTP traffic to approved relay destinations and ports. The app defaults to ports 465 and 587 and requires TLS with a valid certificate. `SMTP_ALLOWED_HOSTS` can allow exact private relay hostnames. To override the default ports, set `SMTP_ALLOWED_PORTS` to the full list of approved submission ports. Verify delivery in a test inbox before enabling customer summaries.

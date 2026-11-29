@@ -45,6 +45,11 @@ describe("sendMediaMessage — payload shape", () => {
     expect(captured?.image?.filename).toBeUndefined();
   });
 
+  it("sends a private attachment by uploaded ID without exposing its storage URL", async () => {
+    await sendMediaMessage({ ...BASE, kind: "image", mediaId: "1234" });
+    expect(captured?.image).toEqual({ id: "1234" });
+  });
+
   it("sends document with both caption and filename", async () => {
     await sendMediaMessage({
       ...BASE,

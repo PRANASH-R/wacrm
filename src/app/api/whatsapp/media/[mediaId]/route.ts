@@ -56,6 +56,14 @@ export async function GET(
       )
     }
 
+    const { data: message, error: messageError } = await supabase.from('messages')
+      .select('id, conversations!inner(account_id)')
+      .eq('conversations.account_id', accountId)
+      .eq('media_url', `/api/whatsapp/media/${mediaId}`)
+      .limit(1).maybeSingle()
+    if (messageError) throw messageError
+    if (!message) return new Response(null, { status: 404 })
+
     // Fetch and decrypt WhatsApp config
     const { data: config, error: configError } = await supabase
       .from('whatsapp_config')
@@ -83,7 +91,7 @@ export async function GET(
 
     return new Response(new Uint8Array(buffer), {
       status: 200,
-      headers: mediaProxyHeaders(mediaId, contentType || mediaInfo.mimeType),
+      headers: { ...mediaProxyHeaders(mediaId, contentType || mediaInfo.mimeType), 'Cache-Control': 'private, no-store' },
     })
   } catch (error) {
     console.error('Error in WhatsApp media GET:', error)

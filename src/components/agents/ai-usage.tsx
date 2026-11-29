@@ -37,6 +37,7 @@ interface UsageResponse {
   by_mode: {
     auto_reply: { calls: number; tokens: number };
     draft: { calls: number; tokens: number };
+    summary?: { calls: number; tokens: number };
   };
   by_model: {
     model: string;
@@ -164,6 +165,10 @@ export function AiUsageCard() {
                 label={t('drafts')}
                 value={formatCompactNumber(data.by_mode.draft.tokens)}
                 icon={PencilLine}
+              />
+              <Stat
+                label={t('summaries')}
+                value={formatCompactNumber(data.by_mode.summary?.tokens ?? 0)}
               />
             </div>
 

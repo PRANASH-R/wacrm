@@ -3,6 +3,8 @@ import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 import { loadSmtpConfig, resolveRecipientEmail } from '@/lib/email/smtp-config'
 import { verifySmtpConnection, sendEmail } from '@/lib/email/smtp-client'
+import { supabaseAdmin } from '@/lib/automations/admin-client'
+import { parseSmtpInput } from '@/lib/email/smtp-input'
 
 /**
  * POST /api/settings/smtp/test  (admin+)
@@ -12,43 +14,31 @@ import { verifySmtpConnection, sendEmail } from '@/lib/email/smtp-client'
  */
 export async function POST(request: Request) {
   try {
-    const { supabase, accountId, userId } = await requireRole('admin')
+    const { accountId, userId } = await requireRole('admin')
 
     const limit = checkRateLimit(`smtp-test:${userId}`, RATE_LIMITS.adminAction)
     if (!limit.success) return rateLimitResponse(limit)
 
     // Check if test credentials were provided in body (testing before save) or load stored
-    const body = await request.json().catch(() => ({}))
-    const stored = await loadSmtpConfig(supabase, accountId)
-
-    const host = body.host?.trim() || stored?.host
-    const port = Number(body.port) || stored?.port || 587
-    const secure = body.secure !== undefined ? Boolean(body.secure) : stored?.secure ?? false
-    const username = body.username?.trim() ?? stored?.username
-    // If password provided in test body use it, otherwise use stored decrypted
-    const password = body.password?.trim() || stored?.password
-    const fromName = body.fromName?.trim() || stored?.fromName || 'Seivio CRM Test'
-    const fromEmail = body.fromEmail?.trim() || stored?.fromEmail
-
-    if (!host || !fromEmail) {
+    const db = supabaseAdmin()
+    const body = await request.json().catch(() => null)
+    const stored = await loadSmtpConfig(db, accountId)
+    const input = parseSmtpInput(body, stored)
+    if (!input) {
       return NextResponse.json(
         { error: 'Incomplete SMTP settings (host and from email required)' },
         { status: 400 },
       )
     }
 
-    const testConfig = {
-      accountId,
-      host,
-      port,
-      secure,
-      username: username || null,
-      password: password || null,
-      fromName: fromName || null,
-      fromEmail,
-      isEnabled: true,
-      idleTimeoutMinutes: 15,
+    // Never forward stored credentials to a tenant-supplied replacement
+    // destination, including when the stored settings came from the server.
+    const sameDestination = stored?.id && input.host === stored.host && input.port === stored.port &&
+      input.username === stored.username && input.secure === stored.secure
+    if (input.password && !sameDestination && !(body as { password?: string }).password) {
+      return NextResponse.json({ error: 'Enter the SMTP password to test this destination' }, { status: 400 })
     }
+    const testConfig = { ...input, accountId }
 
     // 1. Verify connection
     const verifyResult = await verifySmtpConnection(testConfig)
@@ -60,7 +50,7 @@ export async function POST(request: Request) {
     }
 
     // 2. Resolve recipient to send test message
-    const toEmail = body.toEmail?.trim() || (await resolveRecipientEmail(supabase, accountId, testConfig))
+    const toEmail = await resolveRecipientEmail(db, accountId, testConfig)
     if (!toEmail) {
       return NextResponse.json(
         { ok: true, message: 'SMTP connection verified successfully (no recipient email to send test message).' },

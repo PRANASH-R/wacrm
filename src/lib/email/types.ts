@@ -40,14 +40,7 @@ export interface ConversationSummaryData {
   outcome: string
   fullSummaryText: string
   turnCount: number
+  truncated?: boolean
   trigger: SummaryTrigger
   finishedAt: string
-}
-
-export interface DispatchSummaryResult {
-  success: boolean
-  skipped?: string
-  error?: string
-  messageId?: string
-  summary?: string
 }

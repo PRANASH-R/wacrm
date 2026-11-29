@@ -210,19 +210,33 @@ export function MessageThread({
   const [sentTemplates, setSentTemplates] = useState<MessageTemplate[]>([]);
   const [sendingSummary, setSendingSummary] = useState(false);
 
-  const handleEmailSummary = async () => {
+  const handleEmailSummary = async (resend?: { jobId: string; afterAttempt: number }) => {
     if (!conversation) return;
     setSendingSummary(true);
     try {
       const res = await fetch(`/api/conversations/${conversation.id}/summary`, {
         method: "POST",
+        ...(resend ? {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ resendJobId: resend.jobId, resendAfterAttempt: resend.afterAttempt }),
+        } : {}),
       });
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.error || "Failed to send summary email");
         return;
       }
-      toast.success("AI Conversation Summary emailed to shop owner");
+      if (data.state === "failed" || data.state === "ambiguous") {
+        toast.error("Summary delivery needs an operator review");
+      } else if (data.alreadyAccepted && typeof data.jobId === "string" && typeof data.attempts === "number") {
+        toast.info("This summary was already accepted by the mail server", {
+          action: { label: "Resend", onClick: () => void handleEmailSummary({ jobId: data.jobId, afterAttempt: data.attempts }) },
+        });
+      } else if (data.state === "generating" || data.state === "delivering") {
+        toast.info("Summary is being processed");
+      } else {
+        toast.success(data.state === "accepted" ? "Summary accepted by the mail server" : "Summary queued");
+      }
     } catch {
       toast.error("Failed to trigger summary email");
     } finally {
@@ -1216,7 +1230,7 @@ export function MessageThread({
           {/* Email AI summary to owner */}
           <button
             type="button"
-            onClick={handleEmailSummary}
+            onClick={() => void handleEmailSummary()}
             disabled={sendingSummary}
             title="Email AI Summary to Shop Owner"
             className="inline-flex items-center justify-center h-7 gap-1 px-2 text-xs rounded-md border border-border/70 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"

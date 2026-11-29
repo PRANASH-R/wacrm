@@ -60,7 +60,7 @@ noted below.
 | `META_APP_ID` | Meta App → App Settings → Basic (needed for image-header templates) |
 | `NEXT_PUBLIC_SITE_URL` | `https://app.seivio.com` (your real URL, no trailing slash) |
 | `NEXT_PUBLIC_APP_LOCALE` | `en` |
-| `AUTOMATION_CRON_SECRET` | same long random string as local |
+| `AUTOMATION_CRON_SECRET` | a long random secret shared by this deployment and its scheduler |
 | `ALLOWED_INVITE_HOSTS` | optional — `app.seivio.com` |
 
 Do **not** set `WHATSAPP_TEMPLATES_DRY_RUN` or `ALLOWED_DEV_ORIGINS` in
@@ -107,26 +107,28 @@ For production numbers, use a permanent **System User** access token
 (Meta Business Settings → System users) instead of the 24-hour
 temporary token.
 
-## 6. Cron (automation waits and flow timeouts)
+## 6. Cron for automations, flows, and AI summaries
 
-Automations with **Wait** steps and Flow timeouts are driven by two
-endpoints that must be called every minute with the cron secret header:
+Schedule separate requests every minute for automation waits, flow timeouts, and AI summaries. Each request sends the `x-cron-secret` header.
 
 ```
 GET https://app.seivio.com/api/automations/cron
 GET https://app.seivio.com/api/flows/cron
+GET https://app.seivio.com/api/summaries/cron
 Header: x-cron-secret: <AUTOMATION_CRON_SECRET>
 ```
 
 Use hPanel → **Advanced → Cron Jobs** if your plan offers it:
 
 ```bash
-curl -fsS -H "x-cron-secret: YOUR_SECRET" https://app.seivio.com/api/automations/cron
-curl -fsS -H "x-cron-secret: YOUR_SECRET" https://app.seivio.com/api/flows/cron
+curl -fsS -H "x-cron-secret: ${AUTOMATION_CRON_SECRET}" https://app.seivio.com/api/automations/cron
+curl -fsS -H "x-cron-secret: ${AUTOMATION_CRON_SECRET}" https://app.seivio.com/api/flows/cron
+curl -fsS -H "x-cron-secret: ${AUTOMATION_CRON_SECRET}" https://app.seivio.com/api/summaries/cron
 ```
 
-…or a free external scheduler such as cron-job.org with the same URL and
-header.
+Set `AUTOMATION_CRON_SECRET` in the scheduler's environment or use a scheduler that stores the header as a secret. Allow up to 90 seconds for the summary request. The summary endpoint returns HTTP 401 for a wrong secret, HTTP 503 when the server secret is missing, and HTTP 200 with `queued` and `outcomes` when a run succeeds. A successful run can have an empty queue. Verify actual delivery in the configured test inbox.
+
+Enable **Settings → Email** for accounts that should receive idle summaries. Allow outbound connections only to operator-approved SMTP destinations on the submission ports they need. The app defaults to ports 465 and 587 and requires TLS with a valid certificate. Set `SMTP_ALLOWED_HOSTS` only for exact, operator-approved private SMTP hosts. To override the default ports, set `SMTP_ALLOWED_PORTS` to the full list of approved submission ports. See the [Foundation staging checklist](./foundation-staging.md) for delivery and retry checks.
 
 ## 7. Smoke test
 
@@ -147,3 +149,5 @@ for everything else.
 Push to `main` → Hostinger rebuilds and redeploys. When a change adds a
 file under `supabase/migrations/`, run `npx supabase db push --remote`
 **before** the deploy goes live.
+
+For the Foundation upgrade, preview pending migrations with `npx supabase db push --remote --dry-run`. Coordinate migration `061` and the compatible app build in one maintenance window. Pause senders during the switch, verify a retained attachment in the Inbox, and check that its old public URL no longer works after cache invalidation or expiry. Verify migration `062` before enabling the summary schedule. Follow the [Foundation media cutover checklist](./foundation-staging.md#migrations-and-media-cutover).

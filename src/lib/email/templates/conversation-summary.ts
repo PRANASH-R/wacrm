@@ -1,3 +1,4 @@
+import { conversationHref } from '@/lib/notifications/browser-notify'
 import type { ConversationSummaryData } from '../types'
 
 function escapeHtml(text: string): string {
@@ -38,9 +39,7 @@ export function renderConversationSummaryHtml(
   data: ConversationSummaryData,
   siteUrl: string = 'https://crm.example.com',
 ): string {
-  const inboxUrl = `${siteUrl.replace(/\/$/, '')}/inbox?conversationId=${encodeURIComponent(
-    data.conversationId,
-  )}`
+  const inboxUrl = new URL(conversationHref(data.conversationId), siteUrl).href
 
   const triggerLabels: Record<string, string> = {
     idle: 'Customer Inactivity (Session Ended)',
@@ -156,7 +155,8 @@ export function renderConversationSummaryHtml(
 
               <!-- Action Button -->
               <div style="text-align: center; margin-top: 30px; margin-bottom: 10px;">
-                <a href="${inboxUrl}" target="_blank" style="display: inline-block; background-color: #7B1E3A; color: #FFFFFF; font-size: 14px; font-weight: 600; text-decoration: none; padding: 12px 28px; border-radius: 6px; box-shadow: 0 2px 4px rgba(123, 30, 58, 0.2);">Open Conversation in Seivio Inbox →</a>
+                ${data.truncated ? '<p>This summary covers recent messages. Older messages or parts of long messages were omitted.</p>' : ''}
+                <a href="${escapeHtml(inboxUrl)}" target="_blank" style="display: inline-block; background-color: #7B1E3A; color: #FFFFFF; font-size: 14px; font-weight: 600; text-decoration: none; padding: 12px 28px; border-radius: 6px; box-shadow: 0 2px 4px rgba(123, 30, 58, 0.2);">Open Conversation in Seivio Inbox →</a>
               </div>
 
             </td>
@@ -181,9 +181,7 @@ export function renderConversationSummaryPlainText(
   data: ConversationSummaryData,
   siteUrl: string = 'https://crm.example.com',
 ): string {
-  const inboxUrl = `${siteUrl.replace(/\/$/, '')}/inbox?conversationId=${encodeURIComponent(
-    data.conversationId,
-  )}`
+  const inboxUrl = new URL(conversationHref(data.conversationId), siteUrl).href
 
   return `[SEIVIO CRM] NEW CONVERSATION SUMMARY
 ==================================================
@@ -191,6 +189,7 @@ Customer: ${data.customerName} (${data.customerPhone})
 Finished: ${data.finishedAt}
 Trigger: ${data.trigger}
 Messages: ${data.turnCount} turns
+${data.truncated ? 'This summary covers recent messages. Older messages or parts of long messages were omitted.\n' : ''}
 
 1. CUSTOMER REQUIREMENTS:
 ${data.requirements}

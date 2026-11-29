@@ -38,6 +38,7 @@ export async function loadSmtpConfig(
 
   if (error) {
     console.error('[smtp-config] Error loading config from database:', error)
+    throw new Error('Could not load SMTP configuration')
   }
 
   if (data) {
@@ -85,7 +86,7 @@ export async function loadSmtpConfig(
       password: process.env.SMTP_PASS || null,
       fromName: process.env.SMTP_FROM_NAME || 'Seivio CRM',
       fromEmail: envFrom,
-      toEmail: process.env.SMTP_TO || null,
+      toEmail: null,
       isEnabled: process.env.SMTP_ENABLED !== 'false',
       idleTimeoutMinutes: Number(process.env.SMTP_IDLE_TIMEOUT_MINUTES) || 15,
     }
@@ -146,7 +147,7 @@ export async function resolveRecipientEmail(
     console.warn('[smtp-config] Failed to resolve owner email from profile:', err)
   }
 
-  return process.env.SMTP_TO?.trim() || null
+  return process.env.SMTP_FALLBACK_ACCOUNT_ID === accountId ? process.env.SMTP_TO?.trim() || null : null
 }
 
 /**
@@ -172,17 +173,21 @@ export async function saveSmtpConfig(
 ): Promise<SafeSmtpConfig> {
   let encryptedPassword: string | null = null
 
-  if (params.password && params.password.trim()) {
-    encryptedPassword = encrypt(params.password.trim())
+  if (params.password) {
+    // Password whitespace is valid for some SMTP credentials. Preserve it;
+    // the settings UI can explicitly clear a password with a dedicated flow.
+    encryptedPassword = encrypt(params.password)
   } else {
     // Retain existing password if row already exists
-    const { data: existing } = await db
+    const { data: existing, error } = await db
       .from('smtp_configs')
-      .select('password')
+      .select('password, host, port, username, secure')
       .eq('account_id', accountId)
       .maybeSingle()
 
-    if (existing?.password) {
+    if (error) throw error
+    if (params.username && existing?.password && existing.host === params.host &&
+        existing.port === params.port && existing.username === params.username && existing.secure === params.secure) {
       encryptedPassword = existing.password
     }
   }

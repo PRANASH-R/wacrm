@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   downloadContentType: 'image/jpeg',
   metaMimeType: 'image/jpeg',
   rateLimitOk: true,
+  hasMessage: true,
 }))
 
 vi.mock('next/server', () => ({
@@ -27,8 +28,10 @@ vi.mock('@/lib/supabase/server', () => ({
       const chain = {
         select: () => chain,
         eq: () => chain,
+        limit: () => chain,
         maybeSingle: async () => ({
-          data: table === 'profiles' && h.accountId ? { account_id: h.accountId } : null,
+          data: table === 'profiles' && h.accountId ? { account_id: h.accountId }
+            : table === 'messages' && h.hasMessage ? { id: 'message-1' } : null,
         }),
         single: async () => ({
           data: table === 'whatsapp_config' ? { access_token: 'enc-token' } : null,
@@ -76,6 +79,7 @@ beforeEach(() => {
   h.downloadContentType = 'image/jpeg'
   h.metaMimeType = 'image/jpeg'
   h.rateLimitOk = true
+  h.hasMessage = true
 })
 
 describe('GET /api/whatsapp/media/[mediaId]', () => {
@@ -115,7 +119,7 @@ describe('GET /api/whatsapp/media/[mediaId]', () => {
   it('never lets a shared cache store the response', async () => {
     const res = await call()
     const cacheControl = res.headers.get('cache-control') ?? ''
-    expect(cacheControl).toBe('private, max-age=86400')
+    expect(cacheControl).toBe('private, no-store')
     expect(cacheControl).not.toContain('public')
   })
 
@@ -129,5 +133,10 @@ describe('GET /api/whatsapp/media/[mediaId]', () => {
     h.accountId = null
     const res = await call()
     expect(res.status).toBe(403)
+  })
+
+  it('refuses a Meta media identifier with no readable message', async () => {
+    h.hasMessage = false
+    expect((await call()).status).toBe(404)
   })
 })

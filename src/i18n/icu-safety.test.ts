@@ -34,15 +34,16 @@ function icuHostileKeys(): string[] {
   };
   walk(catalogue, '');
 
+  let code = '';
+  const t = createTranslator({
+    locale: 'en',
+    messages: catalogue,
+    onError: (err) => {
+      code = err.code;
+    },
+  });
   return leaves.filter((key) => {
-    let code = '';
-    const t = createTranslator({
-      locale: 'en',
-      messages: catalogue,
-      onError: (err) => {
-        code = err.code;
-      },
-    });
+    code = '';
     t(key as never);
     // INVALID_MESSAGE only — the parser could not read the string at all,
     // so no call site can rescue it. Deliberately excludes FORMATTING_ERROR,
@@ -54,9 +55,11 @@ function icuHostileKeys(): string[] {
 }
 
 function tsxFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((entry) => {
-    const full = join(dir, entry);
-    if (statSync(full).isDirectory()) return tsxFiles(full);
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory() || (entry.isSymbolicLink() && statSync(full).isDirectory())) {
+      return tsxFiles(full);
+    }
     return full.endsWith('.tsx') ? [full] : [];
   });
 }
@@ -103,5 +106,5 @@ describe('ICU-hostile strings are not read with plain t()', () => {
       offenders.sort(),
       'these render as their own keypath at runtime; use t.raw() (or t.rich() with tag handlers)',
     ).toEqual([]);
-  });
+  }, 20_000); // Reads the full source tree on cold or busy CI workers.
 });

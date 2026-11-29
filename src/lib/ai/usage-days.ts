@@ -1,4 +1,5 @@
 export const DEFAULT_USAGE_TIME_ZONE = 'UTC'
+const zonedFormatters = new Map<string, Intl.DateTimeFormat>()
 
 export function resolveTimeZone(raw: string | null | undefined): string {
   if (!raw) return DEFAULT_USAGE_TIME_ZONE
@@ -10,16 +11,21 @@ export function resolveTimeZone(raw: string | null | undefined): string {
 }
 
 function zonedParts(instant: Date, timeZone: string) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(instant)
+  let formatter = zonedFormatters.get(timeZone)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+    zonedFormatters.set(timeZone, formatter)
+  }
+  const parts = formatter.formatToParts(instant)
   const value = (type: string) => Number(parts.find((p) => p.type === type)?.value)
   return {
     year: value('year'),
