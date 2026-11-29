@@ -1,4 +1,5 @@
 import type { Message, MessageTemplate, TemplateButton } from '@/types';
+import { chatMediaDisplayUrl } from '@/lib/media/chat-media';
 
 export type TemplateMessageHeader =
   | { type: 'text'; text: string }
@@ -44,9 +45,10 @@ export function templateMessageView(
       ? { type: 'text', text: template.header_content }
       : null;
   } else if (headerType) {
+    const url = message.media_url || template?.header_media_url;
     header = {
       type: headerType,
-      url: message.media_url || template?.header_media_url || null,
+      url: url ? chatMediaDisplayUrl(url) : null,
     };
   }
   return {

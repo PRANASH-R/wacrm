@@ -1,3 +1,5 @@
+import { CHAT_MEDIA_PREFIX } from './chat-media'
+
 /**
  * Shared loader for chat-media bytes.
  *
@@ -8,8 +10,9 @@
  *      the bytes to a request carrying the account's access token, so the
  *      browser can't reach them on its own.
  *
- *   2. OUTBOUND — a public `chat-media` bucket URL (migration 023). Plain
- *      https that the browser fetches and caches like any other image.
+ *   2. STORED — `/api/chat-media/<path>`, an authenticated proxy for new
+ *      and retained attachments. These blobs are only shared in flight.
+ *      Intentionally public assets are loaded directly.
  *
  * The thumbnail, the lightbox and a download all want the same bytes. For
  * (1) that would otherwise be three separate multi-MB round trips through
@@ -61,7 +64,7 @@ export class MediaResponseError extends Error {
 
 /** True for inbound media that has to be pulled through our proxy. */
 export function isProxiedMediaUrl(url: string): boolean {
-  return url.startsWith(PROXY_PREFIX);
+  return url.startsWith(PROXY_PREFIX) || url.startsWith(CHAT_MEDIA_PREFIX);
 }
 
 function remember(url: string, blob: Blob): void {
@@ -109,7 +112,7 @@ export async function loadMediaBlob(
     const res = await fetchImpl(url);
     if (!res.ok) throw new MediaResponseError(res.status);
     const blob = await res.blob();
-    remember(url, blob);
+    if (!url.startsWith(CHAT_MEDIA_PREFIX)) remember(url, blob);
     return blob;
   })();
 

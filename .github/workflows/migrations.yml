@@ -69,3 +69,14 @@ jobs:
       # just the absence of an error.
       - name: Verify the resulting schema
         run: supabase db query --local --file supabase/ci/verify-schema.sql
+
+      - name: Verify summary leases and transcript snapshots
+        run: supabase db query --local --file supabase/ci/verify-foundation-data.sql
+
+      - name: Replay upgrade from the Phase 0 baseline
+        run: |
+          supabase db reset --local --no-seed --version 060
+          supabase db query --local --file supabase/ci/seed-foundation-upgrade.sql
+          supabase migration up --local
+          supabase db query --local --file supabase/ci/verify-schema.sql
+          supabase db query --local --file supabase/ci/verify-foundation-data.sql

@@ -13,6 +13,8 @@ import {
 } from '@/lib/flows/meta-send'
 import { sendTypingIndicator } from '@/lib/whatsapp/meta-api'
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit'
+import { enqueueSummary } from '@/lib/email/summary-jobs'
+import { loadSmtpConfig } from '@/lib/email/smtp-config'
 
 interface DispatchArgs {
   /** Tenancy key — drives config, contact, and whatsapp_config lookups. */
@@ -181,6 +183,15 @@ export async function dispatchInboundToAiReply(
           .eq('id', conversationId)
           .is('assigned_agent_id', null)
       }
+
+      try {
+        if ((await loadSmtpConfig(db, accountId))?.isEnabled) {
+          await enqueueSummary(db, accountId, conversationId, 'handoff')
+        }
+      } catch {
+        console.warn('[ai auto-reply] Could not queue summary')
+      }
+
       return
     }
 

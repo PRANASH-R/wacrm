@@ -45,3 +45,6 @@ next-env.d.ts
 
 # supabase
 supabase/.temp/
+# Browser validation output
+/playwright-report/
+/test-results/

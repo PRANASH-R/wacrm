@@ -36,6 +36,8 @@ import {
 } from '@/lib/whatsapp/interactive';
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
+import { chatMediaDisplayUrl, chatMediaHref, chatMediaPath, CHAT_MEDIA_BUCKET, isAccountChatMedia } from '@/lib/media/chat-media';
+import { uploadWhatsAppAttachment } from '@/lib/whatsapp/attachment-upload';
 import {
   phoneVariants,
   isRecipientNotAllowedError,
@@ -343,9 +345,31 @@ export async function sendMessageToConversation(
     sendLanguage = resolved.language;
   }
 
+  const chatPath = isMediaKind && typeof mediaUrl === 'string'
+    ? chatMediaPath(mediaUrl, process.env.NEXT_PUBLIC_SUPABASE_URL)
+    : null;
+  if (isMediaKind && typeof mediaUrl === 'string' && mediaUrl.startsWith('/api/chat-media/') && !chatPath) {
+    throw new SendMessageError('bad_request', 'Invalid chat attachment', 400);
+  }
+  let attachmentId: string | undefined;
+  if (chatPath) {
+    if (!isAccountChatMedia(chatPath, accountId)) {
+      throw new SendMessageError('bad_request', 'Invalid chat attachment', 400);
+    }
+    const { data, error } = await supabaseAdmin().storage.from(CHAT_MEDIA_BUCKET).download(chatPath);
+    if (error || !data) {
+      throw new SendMessageError('bad_request', 'Chat attachment is unavailable', 400);
+    }
+    attachmentId = await uploadWhatsAppAttachment(
+      config.phone_number_id, accessToken, data, filename || chatPath.split('/').at(-1)!,
+    );
+  }
+
+  const headerMedia = templateHeaderMediaUrl(templateRow, templateMessageParams);
   const attempt = async (phone: string): Promise<string> => {
     if (messageType === 'template') {
       const result = await sendTemplateMessage({
+        accountId,
         phoneNumberId: config.phone_number_id,
         accessToken,
         to: phone,
@@ -364,7 +388,7 @@ export async function sendMessageToConversation(
         accessToken,
         to: phone,
         kind: messageType as MediaKind,
-        link: mediaUrl!,
+        ...(attachmentId ? { mediaId: attachmentId } : { link: mediaUrl! }),
         caption: contentText || undefined,
         filename: filename || undefined,
         contextMessageId,
@@ -487,8 +511,8 @@ export async function sendMessageToConversation(
       content_text: persistedText,
       media_url:
         messageType === 'template'
-          ? templateHeaderMediaUrl(templateRow, templateMessageParams)
-          : mediaUrl || null,
+          ? headerMedia && chatMediaDisplayUrl(headerMedia)
+          : chatPath ? chatMediaHref(chatPath) : mediaUrl || null,
       template_name: templateName || null,
       interactive_payload:
         messageType === 'interactive' ? interactivePayload : null,

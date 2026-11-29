@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Supabase CLI metadata and local staging scripts.
+    "supabase/.temp/**",
     // Vendored minified opus-recorder encoder worker (served statically).
     "public/opus/**",
   ]),

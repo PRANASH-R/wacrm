@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
 import { addContactTag, deleteContactTag } from '@/lib/contacts/tag-api';
@@ -65,13 +65,14 @@ export function ContactForm({
   const [dupMatch, setDupMatch] = useState<
     { contact: ExistingContact; exact: boolean } | null
   >(null);
-  const [checkingDup, setCheckingDup] = useState(false);
+  const duplicateLookup = useRef(0);
 
   const [tags, setTags] = useState<Tag[]>([]);
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [loadingTags, setLoadingTags] = useState(false);
 
   useEffect(() => {
+    duplicateLookup.current += 1;
     if (open) {
       setName(contact?.name ?? '');
       setPhone(contact?.phone ?? '');
@@ -84,7 +85,8 @@ export function ContactForm({
   }, [open, contact]);
 
   // Look up an existing contact with this number (new contacts only).
-  // Runs on blur so we don't query on every keystroke.
+  // Keep Save clickable on blur: disabling it here can swallow that click.
+  // The unique index still rejects a duplicate that reaches the insert.
   async function checkDuplicate() {
     if (isEdit || !accountId) return;
     const value = phone.trim();
@@ -92,17 +94,15 @@ export function ContactForm({
       setDupMatch(null);
       return;
     }
-    setCheckingDup(true);
-    try {
-      const existing = await findExistingContact(supabase, accountId, value);
-      setDupMatch(
-        existing
-          ? { contact: existing, exact: isExactMatch(existing, value) }
-          : null,
-      );
-    } finally {
-      setCheckingDup(false);
-    }
+    const lookup = ++duplicateLookup.current;
+    const existing = await findExistingContact(supabase, accountId, value);
+    if (lookup !== duplicateLookup.current) return;
+
+    setDupMatch(
+      existing
+        ? { contact: existing, exact: isExactMatch(existing, value) }
+        : null,
+    );
   }
 
   async function fetchTags() {
@@ -269,6 +269,7 @@ export function ContactForm({
               id="cf-phone"
               value={phone}
               onChange={(e) => {
+                duplicateLookup.current += 1;
                 setPhone(e.target.value);
                 if (dupMatch) setDupMatch(null);
               }}
@@ -386,7 +387,7 @@ export function ContactForm({
             </Button>
             <Button
               type="submit"
-              disabled={saving || checkingDup || (!isEdit && !!dupMatch?.exact)}
+              disabled={saving || (!isEdit && !!dupMatch?.exact)}
               className="bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               {saving && <Loader2 className="size-4 animate-spin" />}

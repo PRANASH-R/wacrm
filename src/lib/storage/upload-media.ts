@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/client";
 import { getT } from "@/lib/i18n/translate";
+import { CHAT_MEDIA_BUCKET, chatMediaHref } from "@/lib/media/chat-media";
 
 const t = getT("LibErrors");
 
@@ -66,7 +67,8 @@ export function buildMediaPath(
   // one — a bare name like "README" has no extension and falls back to
   // "bin" rather than becoming "readme".
   const hasExt = /\.[^.]+$/.test(fileName);
-  const ext = hasExt ? fileName.split(".").pop()!.toLowerCase() : "bin";
+  const suffix = hasExt ? fileName.split(".").pop()!.toLowerCase() : "";
+  const ext = /^[a-z0-9]{1,16}$/.test(suffix) ? suffix : "bin";
   const safeBase =
     fileName
       .replace(/\.[^.]+$/, "")
@@ -80,14 +82,14 @@ export function buildMediaPath(
 }
 
 export interface UploadAccountMediaResult {
-  /** Public URL Meta can fetch at send time. */
+  /** Authenticated app URL for chat attachments, public URL for shared assets. */
   publicUrl: string;
   /** Storage object path (account-scoped). */
   path: string;
 }
 
 /**
- * Upload a file to an account-scoped Storage bucket and return its public
+ * Upload a file to an account-scoped Storage bucket and return its display
  * URL. Throws with a user-facing message on auth / account-resolution /
  * upload failure — callers surface it via a toast.
  *
@@ -122,11 +124,13 @@ export async function uploadAccountMedia(
 
   const path = buildMediaPath(profile.account_id as string, file.name);
   const { error: upErr } = await supabase.storage.from(bucket).upload(path, file, {
-    cacheControl: "3600",
+    cacheControl: bucket === CHAT_MEDIA_BUCKET ? "0" : "3600",
     upsert: false,
     contentType: file.type,
   });
   if (upErr) throw new Error(upErr.message);
+
+  if (bucket === CHAT_MEDIA_BUCKET) return { publicUrl: chatMediaHref(path), path };
 
   const {
     data: { publicUrl },
@@ -138,9 +142,8 @@ export async function uploadAccountMedia(
 /**
  * Delete a previously-uploaded object. Used to GC media that was staged
  * (uploaded) but never sent — a cancelled draft or a failed Meta send —
- * so abandoned attachments don't accumulate in the public bucket. The
- * DELETE is gated by the same account-scoped RLS policy as the upload,
- * so a caller can only remove objects under their own account folder.
+ * so abandoned attachments don't accumulate. The chat-media API checks
+ * ownership and whether a draft is referenced before removing it.
  *
  * Best-effort: callers fire-and-forget and swallow errors (a missed
  * delete is a storage nit, not something to surface to the user).
@@ -149,6 +152,11 @@ export async function deleteAccountMedia(
   bucket: string,
   path: string,
 ): Promise<void> {
+  if (bucket === CHAT_MEDIA_BUCKET) {
+    const response = await fetch(chatMediaHref(path), { method: "DELETE" });
+    if (!response.ok) throw new Error("Could not discard attachment");
+    return;
+  }
   const supabase = createClient();
   const { error } = await supabase.storage.from(bucket).remove([path]);
   if (error) throw new Error(error.message);

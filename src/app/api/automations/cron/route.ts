@@ -42,6 +42,7 @@ export async function GET(request: Request) {
   const requeued = await requeueStalledExecutions()
 
   const admin = supabaseAdmin()
+
   const { data: due, error } = await admin
     .from('automation_pending_executions')
     .select('*')

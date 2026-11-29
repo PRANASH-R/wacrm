@@ -15,7 +15,7 @@ import { getT } from '@/lib/i18n/translate'
 const ti = getT('Validation.interactive')
 
 const META_API_VERSION = 'v21.0'
-const META_API_BASE = `https://graph.facebook.com/${META_API_VERSION}`
+export const META_API_BASE = `https://graph.facebook.com/${META_API_VERSION}`
 
 export interface MetaSendResult {
   messageId: string
@@ -112,7 +112,7 @@ async function readMetaError(response: Response, fallback: string): Promise<Meta
   })
 }
 
-async function throwMetaError(response: Response, fallback: string): Promise<never> {
+export async function throwMetaError(response: Response, fallback: string): Promise<never> {
   throw await readMetaError(response, fallback)
 }
 
@@ -428,7 +428,8 @@ export interface SendMediaMessageArgs {
   to: string
   kind: MediaKind
   /** Public URL Meta fetches at send time. */
-  link: string
+  link?: string
+  mediaId?: string
   /** Optional caption — Meta caps at 1024 chars. Documents + images + videos accept it; audio does NOT. */
   caption?: string
   /** Document-only. Shown in the recipient's chat as the file name. Ignored for image/video/audio. */
@@ -451,14 +452,14 @@ export interface SendMediaMessageArgs {
 export async function sendMediaMessage(
   args: SendMediaMessageArgs,
 ): Promise<MetaSendResult> {
-  const { phoneNumberId, accessToken, to, kind, link, caption, filename, contextMessageId } = args
-  if (!link) throw new Error('sendMediaMessage requires a link.')
+  const { phoneNumberId, accessToken, to, kind, link, mediaId, caption, filename, contextMessageId } = args
+  if (!link && !mediaId) throw new Error('sendMediaMessage requires a link or media ID.')
   const url = `${META_API_BASE}/${phoneNumberId}/messages`
 
   // Audio accepts neither caption nor filename per Meta's spec — adding
   // either yields a 400. image/video/document accept a caption; only
   // document accepts a filename.
-  const media: Record<string, unknown> = { link }
+  const media: Record<string, unknown> = mediaId ? { id: mediaId } : { link }
   if (caption && kind !== 'audio') media.caption = caption
   if (kind === 'document' && filename) media.filename = filename
 
@@ -492,6 +493,7 @@ import {
 } from './template-send-builder'
 
 export interface SendTemplateMessageArgs {
+  accountId?: string
   phoneNumberId: string
   accessToken: string
   to: string
@@ -555,12 +557,16 @@ export async function sendTemplateMessage(
   }
 
   if (template) {
+    const originalLink = messageParams?.headerMediaUrl ?? template.header_media_url
+    const headerMediaUrl = !messageParams?.headerMediaId && originalLink
+      ? await signTemplateMedia(originalLink, args.accountId)
+      : messageParams?.headerMediaUrl
     const components = buildSendComponents(template, {
       // Legacy callers pass body values in `params`; fold them into
       // `messageParams.body` so the new path covers them too.
       body: messageParams?.body ?? params,
       headerText: messageParams?.headerText,
-      headerMediaUrl: messageParams?.headerMediaUrl,
+      headerMediaUrl,
       headerMediaId: messageParams?.headerMediaId,
       buttonParams: messageParams?.buttonParams,
     })
@@ -600,6 +606,13 @@ export async function sendTemplateMessage(
   }
   const data = await response.json()
   return { messageId: data.messages[0].id }
+}
+
+async function signTemplateMedia(link: string, accountId?: string): Promise<string> {
+  const { chatMediaPath } = await import('@/lib/media/chat-media')
+  if (!chatMediaPath(link, process.env.NEXT_PUBLIC_SUPABASE_URL)) return link
+  const { resolveLegacyChatLink } = await import('@/lib/media/server-chat-media')
+  return resolveLegacyChatLink(link, accountId)
 }
 
 // ============================================================

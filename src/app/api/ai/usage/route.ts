@@ -3,6 +3,7 @@ import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { resolveTimeZone, zonedDayKey, zonedDayStart, zonedLastNDayKeys } from '@/lib/ai/usage-days'
 import { fetchPagesUpTo } from '@/lib/supabase/paged-query'
 import { getT } from '@/lib/i18n/translate'
+import type { LogAiUsageArgs } from '@/lib/ai/usage'
 
 const t = getT('Api')
 
@@ -16,7 +17,7 @@ const DEFAULT_WINDOW_DAYS = 30
 
 interface UsageRow {
   created_at: string
-  mode: 'auto_reply' | 'draft'
+  mode: LogAiUsageArgs['mode']
   provider: string
   model: string
   prompt_tokens: number
@@ -87,6 +88,7 @@ export async function GET(request: Request) {
     const byMode = {
       auto_reply: { calls: 0, tokens: 0 },
       draft: { calls: 0, tokens: 0 },
+      summary: { calls: 0, tokens: 0 },
     }
     const modelMap = new Map<
       string,
@@ -105,7 +107,7 @@ export async function GET(request: Request) {
       completionTokens += r.completion_tokens
       totalTokens += r.total_tokens
 
-      // `mode` is DB-CHECK-constrained to these two values.
+      // The database constrains mode to the supported usage categories.
       byMode[r.mode].calls += 1
       byMode[r.mode].tokens += r.total_tokens
 

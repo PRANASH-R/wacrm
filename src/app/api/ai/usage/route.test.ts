@@ -49,6 +49,7 @@ type UsageBody = {
   truncated: boolean
   time_zone: string
   totals: { calls: number; total_tokens: number }
+  by_mode: { summary: { calls: number; tokens: number } }
   daily: { date: string; tokens: number; calls: number }[]
 }
 
@@ -84,6 +85,14 @@ afterEach(() => {
 })
 
 describe('GET /api/ai/usage', () => {
+  it('reports conversation summary costs separately', async () => {
+    h.rows = [{ ...row('2026-05-18T10:00:00Z', 40), mode: 'summary' }]
+    const result = await get('days=1')
+    expect(result.status).toBe(200)
+    expect(result.body.totals.total_tokens).toBe(40)
+    expect(result.body.by_mode.summary).toEqual({ calls: 1, tokens: 40 })
+  })
+
   it('buckets days in the caller time zone', async () => {
     h.rows = [row('2026-05-18T03:00:00Z')]
     const la = await get('days=2&tz=America/Los_Angeles')
